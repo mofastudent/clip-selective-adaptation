@@ -19,11 +19,11 @@
 
 ### ImageNet-R
 
-[暂停时的记录](published/imagenet-r/progress.json)显示，ViT-B/16 完成 11,250 / 30,000 张（37.5%），RN50 尚未开始。按类别顺序读取的前缀样本无法代表全体类别，因此暂不报告 ImageNet-R 准确率。仓库仅保存该进度快照，续跑所需的检查点留在原实验机器。ImageNet-V2 尚未运行，当前脚本覆盖 A 和 R。
+[ViT-B/16 断点](published/imagenet-r/ViT-B-16/)已保存 **11,250 / 30,000 张（37.5%）**。使用匹配的数据与环境，可[从第 11,251 张继续](#从第-11251-张继续)。[进度记录](published/imagenet-r/progress.json)中 RN50 尚未开始。图片按类别顺序读取，前 11,250 张不能代表完整测试集，因此暂不报告 ImageNet-R 的准确率。ImageNet-V2 尚未运行，当前脚本覆盖 A 和 R。
 
 ## 快速复核已有结果
 
-无需 GPU、图片、模型权重或作者源码。以下命令使用 **Windows PowerShell 和 Python 3.11**。从仓库根目录执行后续命令。私有仓库需要先获得访问权限。
+无需 GPU、图片、模型权重或作者源码。以下命令使用 **Windows PowerShell 和 Python 3.11**。克隆后从仓库根目录执行后续命令。
 
 ```powershell
 git clone https://github.com/mofastudent/clip-selective-adaptation.git
@@ -112,7 +112,31 @@ tar.exe -xf .\data\imagenet-a.tar -C .\data
 
 ## 运行 ImageNet-R
 
-在 Windows 上使用下列命令可顺序执行数据校验、ViT-B/16、RN50、统计核对和报告生成。若 `data/imagenet-r.tar` 缺失，脚本会从发布方下载约 2.19 GB。已下载时直接使用本地归档。
+### 从第 11251 张继续
+
+克隆后按上面的步骤配置 `.cas-metrics` 和 `.venv`，执行 `fetch_assets.py` 下载两种模型的权重。把官方归档放在 `data/imagenet-r.tar`，或者让 Windows 队列自动下载约 2.19 GB。无需复制断点文件。
+
+```powershell
+.\.venv\Scripts\python.exe run_cas_r.py --resume-published
+```
+
+该命令先校验并解压本地归档，接着恢复 ViT-B/16 的前 11,250 条预测和四路增强随机状态，继续处理剩余 **18,750 张**。核验完成后，RN50 从第一张开始。已有本地 `results/cas_imagenet_r/ViT-B-16/resume.npz` 时优先使用它，避免回退到仓库版本。
+
+**兼容性**　恢复时严格检查[原始配置](published/imagenet-r/ViT-B-16/progress.json)，包括 GPU 名称 `NVIDIA GeForce RTX 4060 Laptop GPU`、PyTorch `2.5.1+cu121`、torchvision `0.20.1+cu121`、NumPy `1.26.4`、随机种子、权重和数据顺序。不匹配时会停止并列出差异。若设备或版本不同，请在新工作目录按下文从头运行。
+
+**只检查断点**　第一条命令无需数据集或 GPU。若本地已有原始归档，可接着运行后两条，在内存中还原断点并比对原始 SHA-256，不启动模型推理。
+
+```powershell
+.\.venv\Scripts\python.exe published_cas_r.py
+.\.venv\Scripts\python.exe prepare_cas_r.py
+.\.venv\Scripts\python.exe published_cas_r.py --check-data
+```
+
+发布版 `resume.npz` 将标签列设为 `-1`，由使用者本地核验过的类别目录恢复。还原后的文件必须与原始断点逐字节一致。另附 28 份 `amp_rng/` 随机状态用于复核混合精度跳过的更新。请使用上面的命令恢复，勿把发布版直接复制到 `results/`。若只想续跑 ViT-B/16，在数据准备完成后运行 `cas_imagenet_r.py --models ViT-B-16 --resume-published`。
+
+### 从头运行或继续本地进度
+
+不带参数时，队列会继续已有的本地运行。若没有本地断点，两种模型都从第一张开始。队列依次执行数据校验、ViT-B/16、RN50、统计核对和报告生成。
 
 ```powershell
 .\.venv\Scripts\python.exe run_cas_r.py
@@ -136,7 +160,7 @@ tar.exe -xf .\data\imagenet-a.tar -C .\data
 | 位置 | 用途 |
 | --- | --- |
 | [published/imagenet-a/](published/imagenet-a/) | 已核验的报告、基线、评分表和诊断数据 |
-| [published/imagenet-r/](published/imagenet-r/) | 暂停时的进度快照 |
+| [published/imagenet-r/](published/imagenet-r/) | 进度快照、ViT-B/16 可恢复断点、校验清单与混合精度复核状态 |
 | `results/cas_imagenet_{a,r}/` | 本机生成的校验清单、检查点、逐图预测和每个模型的结果 |
 | `output/` | 本机重新运行得到的 CSV 和 PDF |
 
@@ -149,4 +173,4 @@ tar.exe -xf .\data\imagenet-a.tar -C .\data
 
 这是对 Jiang 等人论文 *[To Adapt or Not to Adapt? Selective Adaptation for Vision-Language Models](https://arxiv.org/abs/2609.08367)* 的独立复现实验。相关方法及评测函数来自[作者项目](https://github.com/sirujiang/selective-adaptation/tree/370f4e4a4280d7e345e44a1e0f125db9bc6687e3)，模型与分词词表来自 [OpenAI CLIP](https://github.com/openai/CLIP)。
 
-仓库不附带数据集、模型文件、第三方源码、运行环境或本地断点。下载和使用这些资源时请遵循各发布方的使用条件。
+仓库只发布上文列出的 ImageNet-R 断点。数据集、逐图真实标签、模型权重、第三方源码、运行环境以及后续生成的本地断点均不随仓库分发。下载和使用外部资源时请遵循各发布方的使用条件。

@@ -1,4 +1,5 @@
 """Run and monitor only ImageNet-R. The child processes have separate inference and metrics environments."""
+import argparse
 import csv
 import ctypes
 from datetime import datetime
@@ -131,13 +132,16 @@ def wait_previous_download():
     if not TAR.exists():
         execute(PY,'get_imagenet_r.py',[],'download','正在续传 ImageNet-R',attempts=3)
 
-def pipeline():
+def pipeline(resume_published=False):
     wait_previous_download()
     execute(PY,'prepare_cas_r.py',[],'prepare','正在核对原始归档、图片与类别')
     for arch,label in MODELS.items():
         p=read(RUN/arch/'progress.json')
         if not (p.get('complete') and p.get('done')==COUNT and (RUN/arch/'predictions.csv').is_file()):
-            execute(PY,'cas_imagenet_r.py',['--models',arch],'inference',f'{label} 正在评测',arch,3)
+            args=['--models',arch]
+            if resume_published and arch=='ViT-B-16':
+                args.append('--resume-published')
+            execute(PY,'cas_imagenet_r.py',args,'inference',f'{label} 正在评测',arch,3)
         if arch=='ViT-B-16':
             execute(METRIC,'report_cas_r.py',['--one',arch],'validate','核验 ViT-B/16 的 16 个预算结果',arch,2)
     execute(METRIC,'report_cas_r.py',[],'validate','核验两种架构的全部结果',attempts=2)
@@ -156,6 +160,10 @@ def pipeline():
     print(now(),'ImageNet-R finished.',notices,flush=True)
 
 if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--resume-published',action='store_true',
+                        help='Resume ViT-B-16 at image 11,251 if no local checkpoint exists.')
+    opts=parser.parse_args()
     import msvcrt
     LOG.mkdir(parents=True,exist_ok=True)
     OUT.mkdir(parents=True,exist_ok=True)
@@ -166,7 +174,7 @@ if __name__=='__main__':
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)
         try:
             print(now(),'ImageNet-R started',os.getpid(),flush=True)
-            pipeline()
+            pipeline(opts.resume_published)
         except Exception as error:
             print(now(),'Pipeline failed',repr(error),flush=True)
             update('任务中断','error',detail='请查看 logs/cas_r.err.log。已完成的检查点保留在本地。')

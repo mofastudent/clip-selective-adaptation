@@ -107,12 +107,24 @@ def dump(dest,ds,rows,states,cfg,elapsed,start):
     rate=elapsed/done
     print(f"{now()} {cfg['arch']} {done}/{N} {rate:.3f}s/image {rate*(N-done)/60:.1f}min left | AMP skips {status['amp_skips']} CAS fallback {status['cas_fp32']}",flush=True)
 
-def run(arch,ds):
+def load_checkpoint(saved,cfg,targets,metric_rng):
+    rows=[]
+    with np.load(saved,allow_pickle=False) as f:
+        if json.loads(f['config'].item())!=cfg: raise ValueError('Different checkpoint configuration')
+        states=[torch.from_numpy(s.copy()) for s in f['states']]
+        elapsed=float(f['elapsed'])
+        start=f['start'].item()
+        for i,row in enumerate(f['stats'].tolist()):
+            ix,y,z,t,c,e,m,r,a,fb=row
+            if ix!=i or y!=targets[i] or compute_random_metric(metric_rng)!=r: raise ValueError('bad checkpoint')
+            rows.append((int(ix),int(y),int(z),int(t),c,e,m,r,int(a),int(fb)))
+    return rows,states,elapsed,start
+
+def run(arch,ds,resume_published=False):
     set_random_seed(SEED)
     ckpt=ROOT/'weights'/(arch+'.pt')
     if digest(ckpt)!=WEIGHTS[arch]: raise ValueError('Unexpected weights')
     dest=RESULTS/arch
-    dest.mkdir(exist_ok=True,parents=True)
     names=[imagenet_classes[j] for j in IDS]
     print(now(),'loading',arch,flush=True)
     model=get_coop(str(ckpt),names,0,4,'a_photo_of_a').cuda(0).eval().requires_grad_(False)
@@ -136,19 +148,15 @@ def run(arch,ds):
     rows=[]
     elapsed=0.
     start=now()
-    rng_dir=dest/'amp_rng'
-    rng_dir.mkdir(exist_ok=True)
     saved=dest/'resume.npz'
+    if resume_published and arch=='ViT-B-16' and not saved.exists():
+        from published_cas_r import restore
+        restore(dest,cfg,ds.targets)
+    rng_dir=dest/'amp_rng'
+    rng_dir.mkdir(exist_ok=True,parents=True)
     if saved.exists():
-        with np.load(saved,allow_pickle=False) as f:
-            if json.loads(f['config'].item())!=cfg: raise ValueError('Different checkpoint configuration')
-            states=[torch.from_numpy(s.copy()) for s in f['states']]
-            elapsed=float(f['elapsed'])
-            start=f['start'].item()
-            for i,row in enumerate(f['stats'].tolist()):
-                ix,y,z,t,c,e,m,r,a,fb=row
-                if ix!=i or y!=ds.targets[i] or compute_random_metric(trainer.metric_rng)!=r: raise ValueError('bad checkpoint')
-                rows.append((int(ix),int(y),int(z),int(t),c,e,m,r,int(a),int(fb)))
+        rows,states,elapsed,start=load_checkpoint(saved,cfg,ds.targets,trainer.metric_rng)
+        print(now(),arch,'loaded',len(rows),'of',N,'images from checkpoint',flush=True)
     if len(rows)==N:
         if not (dest/'predictions.csv').is_file() or not (dest/'progress.json').is_file() or not json.loads((dest/'progress.json').read_text(encoding='utf8'))['complete']:
             dump(dest,ds,rows,states,cfg,elapsed,start)
@@ -199,7 +207,11 @@ def run(arch,ds):
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--models',nargs='+',choices=list(WEIGHTS),default=list(WEIGHTS))
+    ap.add_argument('--resume-published',action='store_true',
+                    help='Seed a fresh ViT-B-16 run from the verified 11,250-image snapshot.')
     opts=ap.parse_args()
+    if opts.resume_published and 'ViT-B-16' not in opts.models:
+        ap.error('--resume-published requires ViT-B-16')
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
     torch.backends.cudnn.benchmark=True
@@ -209,7 +221,7 @@ def main():
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)
     try:
         for arch in opts.models:
-            run(arch,ds)
+            run(arch,ds,opts.resume_published)
             gc.collect()
             torch.cuda.empty_cache()
     finally:

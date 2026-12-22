@@ -45,6 +45,9 @@
 !/published/imagenet-a/comparison.pdf
 !/published/imagenet-a/report.pdf
 !/published/imagenet-r/progress.json
+!/published/imagenet-r/ViT-B-16/progress.json
+!/published/imagenet-r/ViT-B-16/resume.npz
+!/published/imagenet-r/ViT-B-16/amp_rng/*.npy
 # Environments and local settings.
 .venv*/
 .cas-metrics/
