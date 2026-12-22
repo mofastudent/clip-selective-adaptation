@@ -1,0 +1,26 @@
+{
+  "dataset": "ImageNet-R",
+  "images": 30000,
+  "classes": 200,
+  "final_metrics_available": false,
+  "note": "Paused during class-ordered inference. Do not treat prefix metrics as test accuracy.",
+  "models": [
+    {
+      "model": "ViT-B/16",
+      "status": "paused",
+      "images_processed": 11250,
+      "total": 30000,
+      "progress_pct": 37.5,
+      "checkpoint_at": "2026-12-22T20:50:49+08:00",
+      "elapsed_seconds": 8774.578,
+      "amp_skips": 28
+    },
+    {
+      "model": "RN50",
+      "status": "not_started",
+      "images_processed": 0,
+      "total": 30000,
+      "progress_pct": 0
+    }
+  ]
+}
